@@ -1,28 +1,47 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Text, View, ScrollView } from 'react-native';
 import SdkButton from '../components/commons/SdkButton';
 import SdkWarning from '../components/commons/SdkWarning';
+import { BehaviorUi, launchSetPosition } from '../providers/behavior';
 import { styles, getTitleColor, getSubtitleColor } from '../styles';
 
 type Props = {
   darkMode: boolean;
   user: string;
+  onUserChange: (user: string) => void;
   onLogout: () => void;
   onGoToHome: () => void;
-  showError: boolean;
-  message: string;
-  textColorMessage: string;
 };
 
 const DashboardScreen = ({
   darkMode,
   user,
+  onUserChange,
   onLogout,
   onGoToHome,
-  showError,
-  message,
-  textColorMessage
 }: Props) => {
+  const [message, setMessage] = useState('');
+  const [showError, setShowError] = useState(false);
+
+  const ui: BehaviorUi = {
+    clearError: () => setShowError(false),
+    reportError: (nextMessage: string) => {
+      setMessage(nextMessage);
+      setShowError(true);
+    },
+  };
+
+  const goToHome = async () => {
+    await launchSetPosition(ui, 'Home');
+    onGoToHome();
+  };
+
+  const handleLogout = async () => {
+    onUserChange('');
+    await launchSetPosition(ui, 'Login');
+    onLogout();
+  };
+
   return (
     <ScrollView
       contentContainerStyle={styles.scroll}
@@ -37,11 +56,11 @@ const DashboardScreen = ({
           Signed in as {user}
         </Text>
 
-        <SdkWarning stateResult={[showError, message, textColorMessage]} />
+        <SdkWarning stateResult={[showError, message, 'red']} />
 
         <View style={styles.actions}>
-          <SdkButton onPress={onGoToHome} text="Go to Home" />
-          <SdkButton onPress={onLogout} text="Logout" />
+          <SdkButton onPress={goToHome} text="Go to Home" />
+          <SdkButton onPress={handleLogout} text="Logout" />
         </View>
       </View>
     </ScrollView>

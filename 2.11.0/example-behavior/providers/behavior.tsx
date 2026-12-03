@@ -1,180 +1,167 @@
+import {
+  BehaviorConfiguration,
+  BehaviorResult,
+  clearSessionData,
+  initialize,
+  setAutoLogoutAction,
+  setPosition,
+  setSessionId,
+  setUserId,
+  WgtFinishStatus,
+} from '@fip360/widget-behavior-react-native';
+import { Platform } from 'react-native';
+import { LICENSE_APIKEY_ANDROID, LICENSE_APIKEY_IOS } from '../constants';
+import { getSessionId, getUUID } from '../apiRest';
 
-import { BehaviorConfiguration, BehaviorResult, clearSessionData, initialize, setAutoLogoutAction, setPosition, setSessionId, setUserId, WgtFinishStatus } from "@fip360/widget-behavior-react-native";
-import { LICENSE_APIKEY_ANDROID, LICENSE_APIKEY_IOS } from "../constants";
-import { Platform } from "react-native";
-import { getSessionId, getUUID } from "../apiRest";
+export type BehaviorUi = {
+  clearError: () => void;
+  reportError: (message: string) => void;
+};
 
-export const launchInitialize = async (
-setMessage: React.Dispatch<React.SetStateAction<string>>, 
-setTextColorMessage: React.Dispatch<React.SetStateAction<string>>, 
-setShowError: React.Dispatch<React.SetStateAction<boolean>>, 
-setSession: React.Dispatch<React.SetStateAction<string>>) => 
-{ 
-  console.log("Starting initialize...");
-  setShowError(false);
-  let config: BehaviorConfiguration = {
-    licenseKey: Platform.OS === 'ios' ? LICENSE_APIKEY_IOS : LICENSE_APIKEY_ANDROID,
-    enableSupportLogs: true
-  };
+const INITIALIZE_TIMEOUT_MS = 10000;
 
-  return await initialize(config)
-  .then((result: BehaviorResult) => 
-  {
-    console.log("result", result);
-    switch (result.finishStatus) 
-    {
-      case WgtFinishStatus.Ok: // OK
-        setShowError(false);
-        launchSetSessionId(setMessage, setTextColorMessage, setShowError, setSession);
-        launchSetAutoLogoutAction();
-        break;
+export function behaviorErrorMessage(result: BehaviorResult): string {
+  return result.errorMessage || result.errorType?.replace(/_/g, ' ') || 'Unknown error';
+}
 
-      case WgtFinishStatus.Error: // Error
-        setMessage(result.errorMessage || "Unknown error");
-        setTextColorMessage("red");
-        break;
-    }
-  })
-  .finally(()=> {
-    console.log("End initialize...");
-  }).catch((error: any) => {
-    console.log("Error initialize", error);
+function withTimeout(promise: Promise<BehaviorResult>, ms: number): Promise<BehaviorResult> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<BehaviorResult>((resolve) => {
+    timer = setTimeout(() => {
+      resolve({
+        finishStatus: WgtFinishStatus.Error,
+        finishStatusDescription: 'STATUS_ERROR',
+        errorType: 'TIMEOUT',
+        errorMessage: `initialize timeout after ${ms / 1000}s`,
+      });
+    }, ms);
   });
+
+  return Promise.race([promise, timeout]).finally(() => {
+    if (timer) {
+      clearTimeout(timer);
+    }
+  });
+}
+
+export const launchInitialize = async (ui: BehaviorUi,setSession: (sessionId: string) => void) => 
+{
+  console.log('Starting launchInitialize...');
+  ui.clearError();
+
+  try 
+  {
+    const config: BehaviorConfiguration = {
+      licenseKey: Platform.OS === 'ios' ? LICENSE_APIKEY_IOS : LICENSE_APIKEY_ANDROID,
+      enableSupportLogs: true,
+    };
+    const result = await withTimeout(initialize(config), INITIALIZE_TIMEOUT_MS);
+    console.log('initialize result', result);
+
+    if (result.finishStatus === WgtFinishStatus.Ok) {
+      await launchSetSessionId(ui, setSession);
+      await launchSetAutoLogoutAction();
+      await launchSetPosition(ui, 'Login');
+    } else if (result.finishStatus === WgtFinishStatus.Error) {
+      ui.reportError(behaviorErrorMessage(result));
+    }
+  } catch (error) {
+    console.log('Error initialize', error);
+    ui.reportError(String(error));
+  } finally {
+    console.log('End initialize...');
+  }
 };
 
 export const launchClearSession = async (
-  setSession: React.Dispatch<React.SetStateAction<string>>
-) => 
-{ 
-  console.log("Starting launchClearSession...");
-
-  return await clearSessionData()
-  .then((result: BehaviorResult) => 
-  {
-    console.log("result", result);
+  setSession: (sessionId: string) => void,
+) => {
+  console.log('Starting launchClearSession...');
+  try {
+    const result = await clearSessionData();
+    console.log('clearSessionData result', result);
     setSession('');
-  })
-  .finally(()=> {
-    console.log("End launchClearSession...");
-  }).catch((error: any) => {
-    console.log("Error launchClearSession", error);
-  });
+  } catch (error) {
+    console.log('Error launchClearSession', error);
+  } finally {
+    console.log('End launchClearSession...');
+  }
 };
 
-export const launchSetAutoLogoutAction = async () => 
-{ 
-  console.log("Starting setAutoLogoutAction...");
-
-  return await setAutoLogoutAction()
-  .then((result: BehaviorResult) => 
-  {
-    console.log("result", result);
-  })
-  .finally(()=> {
-    console.log("End setAutoLogoutAction...");
-  }).catch((error: any) => {
-    console.log("Error setAutoLogoutAction", error);
-  });
+export const launchSetAutoLogoutAction = async () => {
+  try {
+    const result = await setAutoLogoutAction();
+    console.log('setAutoLogoutAction result', result);
+  } catch (error) {
+    console.log('Error setAutoLogoutAction', error);
+  }
 };
 
-export const launchSetUserId = async (
-  setMessage: React.Dispatch<React.SetStateAction<string>>, 
-  setTextColorMessage: React.Dispatch<React.SetStateAction<string>>, 
-  setShowError: React.Dispatch<React.SetStateAction<boolean>>, 
-  user: string) => 
-{ 
-  console.log("Starting setUserId...");
-  setShowError(false);
+export const launchSetSessionId = async (ui: BehaviorUi,setSession: (sessionId: string) => void) => 
+{
+  console.log('Starting launchSetSessionId...');
+  ui.clearError();
 
-  return await setUserId(user)
-  .then((result: BehaviorResult) => 
-  {
-    console.log("result", result);
-    switch (result.finishStatus) 
-    {
-      case WgtFinishStatus.Ok: // OK
-        setShowError(false);
-        break;
+  const res = await getSessionId('/api/init', {});
+  console.log('getSessionId apiRest', res);
+  const sessionId = res?.sessionId ? res.sessionId : getUUID();
 
-      case WgtFinishStatus.Error: // Error
-        setMessage(result.errorMessage || "Unknown error");
-        setTextColorMessage("red");
-        break;
+  try {
+    const result = await setSessionId(sessionId);
+    console.log('setSessionId result', result);
+
+    if (result.finishStatus === WgtFinishStatus.Ok) {
+      setSession(sessionId);
+    } else if (result.finishStatus === WgtFinishStatus.Error) {
+      ui.reportError(behaviorErrorMessage(result));
     }
-  })
-  .finally(()=> {
-    console.log("End setUserId...");
-  }).catch((error: any) => {
-    console.log("Error setUserId", error);
-  });
+  } catch (error) {
+    console.log('Error setSessionId', error);
+    ui.reportError(String(error));
+  } finally {
+    console.log('End setSessionId...');
+  }
 };
 
-export const launchSetSessionId = async (
-setMessage: React.Dispatch<React.SetStateAction<string>>, 
-setTextColorMessage: React.Dispatch<React.SetStateAction<string>>, 
-setShowError: React.Dispatch<React.SetStateAction<boolean>>, 
-setSession: React.Dispatch<React.SetStateAction<string>>) => 
-{ 
-  console.log("Starting setSessionId...");
-  setShowError(false);
+export const launchSetUserId = async (ui: BehaviorUi, user: string): Promise<boolean> => {
+  console.log('Starting launchSetUserId...');
+  ui.clearError();
 
-  let res = await getSessionId("/api/init", {});
-  console.log("getSessionId apiRest", res);
+  try {
+    const result = await setUserId(user);
+    console.log('setUserId result', result);
 
-  let sessionId = res == null ? getUUID() : res.sessionId;
-
-  return await setSessionId(sessionId)
-  .then((result: BehaviorResult) => 
-  {
-    console.log("result", result);
-    switch (result.finishStatus) 
-    {
-      case WgtFinishStatus.Ok: // OK
-        setShowError(false);
-        setSession(sessionId);
-        break;
-
-      case WgtFinishStatus.Error: // Error
-        setMessage(result.errorMessage || "Unknown error");
-        setTextColorMessage("red");
-        break;
+    if (result.finishStatus === WgtFinishStatus.Ok) {
+      return true;
     }
-  })
-  .finally(()=> {
-    console.log("End setSessionId...");
-  }).catch((error: any) => {
-    console.log("Error setSessionId", error);
-  });
+    if (result.finishStatus === WgtFinishStatus.Error) {
+      ui.reportError(behaviorErrorMessage(result));
+    }
+    return false;
+  } catch (error) {
+    console.log('Error setUserId', error);
+    ui.reportError(String(error));
+    return false;
+  } finally {
+    console.log('End setUserId...');
+  }
 };
 
-export const launchSetPosition = async (
-    setMessage: React.Dispatch<React.SetStateAction<string>>,
-    setTextColorMessage: React.Dispatch<React.SetStateAction<string>>, 
-    setShowError: React.Dispatch<React.SetStateAction<boolean>>, 
-    position: string) => 
-{ 
-  console.log("Starting setPosition...");
-  setShowError(false);
+export const launchSetPosition = async (ui: BehaviorUi, position: string) => {
+  console.log('Starting launchSetPosition...');
+  ui.clearError();
 
-  return await setPosition(position)
-  .then((result: BehaviorResult) => 
-  {
-    console.log("result", result);
-    switch (result.finishStatus) 
-    {
-      case WgtFinishStatus.Ok: // OK
-        setShowError(false);
-        break;
+  try {
+    const result = await setPosition(position);
+    console.log('setPosition result', result);
 
-      case WgtFinishStatus.Error: // Error
-        setMessage(result.errorMessage || "Unknown error");
-        setTextColorMessage("red");
-        break;
+    if (result.finishStatus === WgtFinishStatus.Error) {
+      ui.reportError(behaviorErrorMessage(result));
     }
-  })
-  .finally(()=> {
-    console.log("End setPosition...");
-  }).catch((error: any) => {
-    console.log("Error setPosition", error);
-  });
+  } catch (error) {
+    console.log('Error setPosition', error);
+    ui.reportError(String(error));
+  } finally {
+    console.log('End setPosition...');
+  }
 };

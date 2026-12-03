@@ -16,12 +16,21 @@ export function getUUID(): string
   });
 }
 
-export async function getSessionId (method: string, bodyParams: any)
+export async function getSessionId(method: string, bodyParams: any): Promise<{ sessionId?: string } | null> 
 {
-  return fetch(url + method, {
+  try {
+    const response = await fetch(url + method, {
       method: 'POST',
       headers: headerParams,
       body: JSON.stringify(bodyParams),
-    })
-    .then((response) => { return response.json() });
+    });
+    if (!response.ok) {
+      console.error('getSessionId error', response.status);
+      return null;
+    }
+    return await response.json();
+  } catch (error) {
+    console.error('getSessionId error', error);
+    return null;
+  }
 }

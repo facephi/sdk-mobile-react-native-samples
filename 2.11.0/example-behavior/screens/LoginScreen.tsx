@@ -1,9 +1,15 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Text, TextInput, View, ScrollView } from 'react-native';
 import { handleTypingEvent } from '@fip360/widget-behavior-react-native';
 import SdkButton from '../components/commons/SdkButton';
 import SdkWarning from '../components/commons/SdkWarning';
-import { launchClearSession, launchInitialize } from '../providers/behavior';
+import {
+  BehaviorUi,
+  launchClearSession,
+  launchInitialize,
+  launchSetPosition,
+  launchSetUserId,
+} from '../providers/behavior';
 import {
   styles,
   getTitleColor,
@@ -16,29 +22,46 @@ type Props = {
   darkMode: boolean;
   setSession: React.Dispatch<React.SetStateAction<string>>;
   session: string;
+  signedInUser: string;
   onLogin: (userId: string) => void;
-  showError: boolean;
-  message: string;
-  textColorMessage: string;
-  setMessage: React.Dispatch<React.SetStateAction<string>>;
-  setTextColorMessage: React.Dispatch<React.SetStateAction<string>>;
-  setShowError: React.Dispatch<React.SetStateAction<boolean>>;
 };
 
-const LoginScreen = ({ darkMode, setSession, session, onLogin, showError, message, textColorMessage, setMessage, setTextColorMessage, setShowError }: Props) => 
-{
-  const [user, setUser]             = useState('');
-  const [localError, setLocalError] = useState('');
+const LoginScreen = ({ darkMode, setSession, session, signedInUser, onLogin }: Props) => {
+  const [user, setUser] = useState<string>('');
+  const [localError, setLocalError] = useState<string>('');
+  const [message, setMessage] = useState('');
+  const [showError, setShowError] = useState(false);
 
   const userField = useMemo(() => handleTypingEvent('user', setUser), []);
 
-  const handleSubmit = () => {
+  const ui: BehaviorUi = {
+    clearError: () => setShowError(false),
+    reportError: (nextMessage: string) => {
+      setMessage(nextMessage);
+      setShowError(true);
+    },
+  };
+
+  useEffect(() => {
+    if (!session) {
+      launchInitialize(ui, setSession);
+    }
+    // Igual que ngOnInit: solo al entrar en Login.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleSubmit = async () => 
+  {
     if (!user.trim()) {
       setLocalError('User is required');
       return;
     }
+
     setLocalError('');
-    onLogin(user.trim());
+    const value = user.trim();
+    const accepted = await launchSetUserId(ui, value);
+    await launchSetPosition(ui, 'Home');
+    onLogin(accepted ? value : signedInUser);
   };
 
   return (
@@ -59,7 +82,7 @@ const LoginScreen = ({ darkMode, setSession, session, onLogin, showError, messag
           stateResult={[
             showError || !!localError,
             localError || message,
-            localError ? 'red' : textColorMessage,
+            'red',
           ]}
         />
 
@@ -74,9 +97,16 @@ const LoginScreen = ({ darkMode, setSession, session, onLogin, showError, messag
           {...userField.textInputProps}
         />
 
-        { session !== '' && <SdkButton onPress={handleSubmit} text="Login" /> }
-        { session === '' && <SdkButton onPress={() => launchInitialize(setMessage, setTextColorMessage, setShowError, setSession)} text="Initialize" /> }
-        { session !== '' && <SdkButton onPress={() => launchClearSession(setSession)} text="Clear Session" /> }
+        {session !== '' && <SdkButton onPress={handleSubmit} text="Login" />}
+        {session === '' && (
+          <SdkButton
+            onPress={() => launchInitialize(ui, setSession)}
+            text="Initialize"
+          />
+        )}
+        {session !== '' && (
+          <SdkButton onPress={() => launchClearSession(setSession)} text="Clear Session" />
+        )}
       </View>
     </ScrollView>
   );
